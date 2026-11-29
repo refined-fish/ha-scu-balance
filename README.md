@@ -1,5 +1,9 @@
 # 四川大学校园余额 (SCU Balance)
 
+<p align="center">
+  <img src="custom_components/scu_balance/brand/icon.png" width="108" alt="SCU Balance Icon">
+</p>
+
 [![HACS Custom Repository](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/)
 
 适用于 **Home Assistant** 的四川大学统一身份认证与微服务校园余额集成。纯 Python 异步实现（零外部二进制及第三方编译依赖），兼容所有 HAOS 硬件架构（x86_64 / ARM64），全程支持 UI 图形化配置、HACS 一键安装/更新/卸载，以及**多账号多设备独立查询**。
@@ -57,7 +61,7 @@
    - **学号**、**密码**、页面中显示的 **验证码**；
    - 可选填写 **账户别名**（如“本人”、“室友A”）；
    - 按需勾选需要启用的实体：**校园卡余额**、**宿舍照明电费余额**、**宿舍空调电费余额**；
-   - 设置 **轮询间隔**（默认 `60` 分钟，建议保持 $\ge 30$ 分钟以免高频请求）。
+   - 设置 **轮询间隔**（默认 `30` 分钟，建议保持 $\ge 30$ 分钟以免高频请求）。
 4. 若勾选了电费查询：
    - 如果该学号此前已在“川大微服务”绑过房间，向导会自动识别并展示当前房间与余额，直接提交确认即可；
    - 如果尚未绑定或勾选了“重新绑定房间”，界面会依次引导选择 **校区 $\rightarrow$ 楼栋 $\rightarrow$ 单元 $\rightarrow$ 房间号**（空调电费支持一键复用照明房间）。

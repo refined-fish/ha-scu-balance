@@ -1,0 +1,15 @@
+{
+  "entity": {
+    "sensor": {
+      "card": {
+        "default": "mdi:card-account-details-outline"
+      },
+      "lighting": {
+        "default": "mdi:home-battery"
+      },
+      "ac": {
+        "default": "mdi:air-conditioner"
+      }
+    }
+  }
+}

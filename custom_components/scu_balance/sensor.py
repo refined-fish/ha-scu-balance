@@ -72,6 +72,7 @@ def _elec_attrs(item: dict[str, Any]) -> dict[str, Any]:
 SENSOR_DESCRIPTIONS: tuple[ScuBalanceSensorDescription, ...] = (
     ScuBalanceSensorDescription(
         key=SENSOR_KEY_CARD,
+        translation_key=SENSOR_KEY_CARD,
         name="校园卡余额",
         icon="mdi:card-account-details-outline",
         native_unit_of_measurement="元",
@@ -82,8 +83,9 @@ SENSOR_DESCRIPTIONS: tuple[ScuBalanceSensorDescription, ...] = (
     ),
     ScuBalanceSensorDescription(
         key=SENSOR_KEY_LIGHTING,
+        translation_key=SENSOR_KEY_LIGHTING,
         name="宿舍照明电费余额",
-        icon="mdi:lightbulb-flash-outline",
+        icon="mdi:home-battery",
         native_unit_of_measurement="元",
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=2,
@@ -92,6 +94,7 @@ SENSOR_DESCRIPTIONS: tuple[ScuBalanceSensorDescription, ...] = (
     ),
     ScuBalanceSensorDescription(
         key=SENSOR_KEY_AC,
+        translation_key=SENSOR_KEY_AC,
         name="宿舍空调电费余额",
         icon="mdi:air-conditioner",
         native_unit_of_measurement="元",
