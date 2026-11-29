@@ -1,0 +1,142 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add SCU Account",
+        "description": "Sign in with your Sichuan University Unified Identity account. Enter the captcha shown below:\n\n![Captcha]({captcha_image})",
+        "data": {
+          "student_id": "Student ID",
+          "password": "Password",
+          "captcha_text": "Captcha",
+          "alias": "Account Alias (Optional)",
+          "enable_card": "Enable Campus Card Balance",
+          "enable_lighting": "Enable Dorm Lighting Balance",
+          "enable_ac": "Enable Dorm AC Balance",
+          "update_interval": "Update Interval (minutes)"
+        },
+        "data_description": {
+          "alias": "Used to distinguish multiple accounts; defaults to real name if blank",
+          "update_interval": "Recommended >= 30 minutes to avoid rate limiting"
+        }
+      },
+      "confirm_rooms": {
+        "title": "Confirm Bound Dormitory Rooms",
+        "description": "Detected existing dormitory room bindings on your account:\n\n{rooms_summary}\n\nSubmit directly to finish setup, or check the box to rebind.",
+        "data": {
+          "rebind_rooms": "Rebind dormitory rooms"
+        }
+      },
+      "select_campus": {
+        "title": "Select Campus ({elec_type})",
+        "description": "Select the campus for {elec_type}.",
+        "data": {
+          "campus_code": "Campus"
+        }
+      },
+      "select_building": {
+        "title": "Select Building ({elec_type})",
+        "description": "Campus: **{campus_name}**. Choose your dormitory building.",
+        "data": {
+          "building_code": "Building"
+        }
+      },
+      "select_room": {
+        "title": "Enter Room Number ({elec_type})",
+        "description": "Location: **{campus_name} / {building_name}** (Unit: {unit_hint})\nEnter your room number exactly as shown in SCU Microservice (e.g. `301` or `301A`).",
+        "data": {
+          "unit_code": "Unit",
+          "room_no": "Room Number"
+        }
+      },
+      "ac_same_room": {
+        "title": "Use Same Room for AC Electricity",
+        "description": "Lighting electricity was bound to **{room_full}**.\nUse the same room for AC electricity?",
+        "data": {
+          "use_same_room": "Use same room for AC electricity"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Re-authenticate SCU Account",
+        "description": "The authentication token for `{student_id}` has expired. Enter the captcha below to restore:\n\n![Captcha]({captcha_image})",
+        "data": {
+          "captcha_text": "Captcha",
+          "password": "New Password (leave blank if unchanged)"
+        },
+        "data_description": {
+          "password": "Leave blank to reuse the previously saved password"
+        }
+      }
+    },
+    "error": {
+      "invalid_captcha": "Incorrect captcha, image refreshed. Please try again",
+      "invalid_auth": "Invalid student ID or password",
+      "cannot_connect": "Unable to connect to SCU authentication or microservice endpoints",
+      "room_required": "Please enter a room number",
+      "room_bind_failed": "Room verification failed; please check unit and room number",
+      "ac_same_room_failed": "Failed to bind AC electricity to the same room; uncheck to select manually"
+    },
+    "abort": {
+      "already_configured": "This student ID is already configured",
+      "reauth_successful": "Re-authentication succeeded",
+      "reauth_required": "Authentication expired; please complete re-authentication first"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Configure SCU Balance Options",
+        "description": "Update enabled sensors, polling interval, or rebind dormitory rooms.",
+        "data": {
+          "alias": "Account Alias (Optional)",
+          "enable_card": "Enable Campus Card Balance",
+          "enable_lighting": "Enable Dorm Lighting Balance",
+          "enable_ac": "Enable Dorm AC Balance",
+          "update_interval": "Update Interval (minutes)",
+          "rebind_rooms": "Save and launch room rebinding wizard"
+        },
+        "data_description": {
+          "update_interval": "Recommended >= 30 minutes",
+          "rebind_rooms": "When checked, submitting will walk through binding rooms again"
+        }
+      },
+      "select_campus": {
+        "title": "Select Campus ({elec_type})",
+        "description": "Select the campus for {elec_type}.",
+        "data": {
+          "campus_code": "Campus"
+        }
+      },
+      "select_building": {
+        "title": "Select Building ({elec_type})",
+        "description": "Campus: **{campus_name}**. Choose your dormitory building.",
+        "data": {
+          "building_code": "Building"
+        }
+      },
+      "select_room": {
+        "title": "Enter Room Number ({elec_type})",
+        "description": "Location: **{campus_name} / {building_name}** (Unit: {unit_hint})\nEnter your room number exactly as shown in SCU Microservice (e.g. `301` or `301A`).",
+        "data": {
+          "unit_code": "Unit",
+          "room_no": "Room Number"
+        }
+      },
+      "ac_same_room": {
+        "title": "Use Same Room for AC Electricity",
+        "description": "Lighting electricity was bound to **{room_full}**.\nUse the same room for AC electricity?",
+        "data": {
+          "use_same_room": "Use same room for AC electricity"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Unable to connect to SCU endpoints",
+      "room_required": "Please enter a room number",
+      "room_bind_failed": "Room verification failed; please check unit and room number",
+      "ac_same_room_failed": "Failed to bind AC electricity to the same room; uncheck to select manually"
+    },
+    "abort": {
+      "reauth_required": "Authentication token expired; please re-authenticate before rebinding rooms"
+    }
+  }
+}

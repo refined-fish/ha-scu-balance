@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.tmp-antigravity/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,142 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "添加四川大学校园账户",
+        "description": "请使用四川大学统一身份认证登录，下方为本次登录验证码：\n\n![验证码]({captcha_image})",
+        "data": {
+          "student_id": "学号",
+          "password": "统一认证密码",
+          "captcha_text": "验证码",
+          "alias": "账户别名（可选）",
+          "enable_card": "启用校园卡余额",
+          "enable_lighting": "启用宿舍照明电费余额",
+          "enable_ac": "启用宿舍空调电费余额",
+          "update_interval": "刷新间隔（分钟）"
+        },
+        "data_description": {
+          "alias": "用于区分多个账号，留空将自动使用学号姓名",
+          "update_interval": "建议不低于 30 分钟，避免频繁请求学校接口"
+        }
+      },
+      "confirm_rooms": {
+        "title": "确认已绑定的宿舍房间",
+        "description": "系统检测到当前账号已在微服务绑定了以下宿舍房间：\n\n{rooms_summary}\n\n如无需更换房间，直接提交即可完成配置。",
+        "data": {
+          "rebind_rooms": "需要更换或重新绑定房间"
+        }
+      },
+      "select_campus": {
+        "title": "选择校区（{elec_type}）",
+        "description": "请为【{elec_type}】选择宿舍所在校区。",
+        "data": {
+          "campus_code": "校区"
+        }
+      },
+      "select_building": {
+        "title": "选择楼栋（{elec_type}）",
+        "description": "当前校区：**{campus_name}**，请选择楼栋（支持下拉搜索）。",
+        "data": {
+          "building_code": "楼栋"
+        }
+      },
+      "select_room": {
+        "title": "输入房间号（{elec_type}）",
+        "description": "位置：**{campus_name} / {building_name}**（单元：{unit_hint}）\n请输入与川大微服务页面一致的房间号（例如 `301` 或 `301A`）。",
+        "data": {
+          "unit_code": "单元",
+          "room_no": "房间号"
+        }
+      },
+      "ac_same_room": {
+        "title": "复用照明房间绑定空调电费",
+        "description": "刚才照明电费已成功绑定至：**{room_full}**。\n是否直接使用该房间查询并绑定空调电费？",
+        "data": {
+          "use_same_room": "空调电费使用同一宿舍房间"
+        }
+      },
+      "reauth_confirm": {
+        "title": "重新认证四川大学账号",
+        "description": "账号 `{student_id}` 的统一身份认证令牌已过期，请输入下方验证码以恢复查询：\n\n![验证码]({captcha_image})",
+        "data": {
+          "captcha_text": "验证码",
+          "password": "新密码（未改密码请留空）"
+        },
+        "data_description": {
+          "password": "如未修改统一认证密码，留空将自动沿用已保存密码"
+        }
+      }
+    },
+    "error": {
+      "invalid_captcha": "验证码不正确，已刷新验证码图片，请重新输入",
+      "invalid_auth": "学号或统一认证密码错误，请核对后重试",
+      "cannot_connect": "无法连接四川大学认证或微服务接口，请稍后重试",
+      "room_required": "请输入房间号",
+      "room_bind_failed": "房间绑定或验证失败，请核对单元与房间号",
+      "ac_same_room_failed": "使用同一房间绑定空调电费失败，请取消勾选后手动选择空调房间"
+    },
+    "abort": {
+      "already_configured": "该学号已配置，请在设备与服务中直接管理或添加其他学号",
+      "reauth_successful": "重新认证成功，传感器已恢复",
+      "reauth_required": "统一认证会话已过期，请先在集成页面完成重新认证"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "配置账号与查询选项",
+        "description": "修改本账号启用的余额实体、刷新周期，或重新绑定宿舍房间。",
+        "data": {
+          "alias": "账户别名（可选）",
+          "enable_card": "启用校园卡余额",
+          "enable_lighting": "启用宿舍照明电费余额",
+          "enable_ac": "启用宿舍空调电费余额",
+          "update_interval": "刷新间隔（分钟）",
+          "rebind_rooms": "保存并进入重新绑定宿舍房间向导"
+        },
+        "data_description": {
+          "update_interval": "建议不低于 30 分钟",
+          "rebind_rooms": "勾选后提交将依次重选所启用电费对应的宿舍房间"
+        }
+      },
+      "select_campus": {
+        "title": "选择校区（{elec_type}）",
+        "description": "请为【{elec_type}】选择宿舍所在校区。",
+        "data": {
+          "campus_code": "校区"
+        }
+      },
+      "select_building": {
+        "title": "选择楼栋（{elec_type}）",
+        "description": "当前校区：**{campus_name}**，请选择楼栋（支持下拉搜索）。",
+        "data": {
+          "building_code": "楼栋"
+        }
+      },
+      "select_room": {
+        "title": "输入房间号（{elec_type}）",
+        "description": "位置：**{campus_name} / {building_name}**（单元：{unit_hint}）\n请输入与川大微服务页面一致的房间号（例如 `301` 或 `301A`）。",
+        "data": {
+          "unit_code": "单元",
+          "room_no": "房间号"
+        }
+      },
+      "ac_same_room": {
+        "title": "复用照明房间绑定空调电费",
+        "description": "刚才照明电费已成功绑定至：**{room_full}**。\n是否直接使用该房间查询并绑定空调电费？",
+        "data": {
+          "use_same_room": "空调电费使用同一宿舍房间"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "无法连接学校接口，请稍后重试",
+      "room_required": "请输入房间号",
+      "room_bind_failed": "房间绑定或验证失败，请核对单元与房间号",
+      "ac_same_room_failed": "使用同一房间绑定空调电费失败，请取消勾选后手动选择空调房间"
+    },
+    "abort": {
+      "reauth_required": "统一认证令牌已过期，请先完成重新认证后再重新绑定房间"
+    }
+  }
+}
