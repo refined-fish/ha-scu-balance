@@ -871,17 +871,17 @@ class ScuApiClient:
         if not isinstance(info, dict):
             raise ScuServiceError("电费查询返回数据为空")
 
-        bal_val = _extract_number(info.get("balance"))
-        if bal_val is None:
-            raise ScuServiceError(f"电费余额格式异常: {info.get('balance')!r}")
-        balance = round(bal_val, 2)
+        kwh_val = _extract_number(info.get("balance"))
+        if kwh_val is None:
+            raise ScuServiceError(f"剩余电量格式异常: {info.get('balance')!r}")
+        kwh_remaining = round(kwh_val, 2)
 
         price: float | None = None
-        kwh_remaining: float | None = None
+        balance_cny: float | None = None
         price_val = _extract_number(info.get("price"))
         if price_val is not None and price_val > 0:
             price = round(price_val, 4)
-            kwh_remaining = round(balance / price_val, 2)
+            balance_cny = round(kwh_val * price_val, 2)
 
         school_name = str(info.get("schoolName") or "").strip()
         reg_name = str(info.get("regName") or "").strip()
@@ -892,9 +892,10 @@ class ScuApiClient:
         )
 
         return {
-            "balance": balance,
-            "price": price,
+            "balance": balance_cny,
+            "balance_cny": balance_cny,
             "kwh_remaining": kwh_remaining,
+            "price": price,
             "school_name": school_name,
             "reg_name": reg_name,
             "unit_name": unit_name,

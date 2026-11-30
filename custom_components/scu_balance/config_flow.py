@@ -41,6 +41,7 @@ from .const import (
     CONF_ACCESS_TOKEN,
     CONF_AC_BINDING,
     CONF_ALIAS,
+    CONF_ELEC_DISPLAY_MODE,
     CONF_ENABLE_AC,
     CONF_ENABLE_CARD,
     CONF_ENABLE_LIGHTING,
@@ -49,8 +50,11 @@ from .const import (
     CONF_REALNAME,
     CONF_STUDENT_ID,
     CONF_UPDATE_INTERVAL,
+    DEFAULT_ELEC_DISPLAY_MODE,
     DEFAULT_UPDATE_INTERVAL,
     DOMAIN,
+    ELEC_MODE_CNY,
+    ELEC_MODE_KWH,
     ELEC_TYPE_AC,
     ELEC_TYPE_LIGHTING,
     MAX_UPDATE_INTERVAL,
@@ -78,6 +82,22 @@ def _format_account_title(student_id: str, alias: str, realname: str) -> str:
     if display:
         return f"{display} ({student_id})"
     return student_id
+
+
+def _elec_display_mode_selector() -> SelectSelector:
+    return SelectSelector(
+        SelectSelectorConfig(
+            options=[
+                SelectOptionDict(
+                    value=ELEC_MODE_CNY, label="按实时电价折算余额（元）"
+                ),
+                SelectOptionDict(
+                    value=ELEC_MODE_KWH, label="直接显示剩余电量（kWh）"
+                ),
+            ],
+            mode=SelectSelectorMode.DROPDOWN,
+        )
+    )
 
 
 class _RoomBindingFlowMixin:
@@ -430,6 +450,9 @@ class ScuBalanceConfigFlow(_RoomBindingFlowMixin, ConfigFlow, domain=DOMAIN):
             enable_card = bool(user_input.get(CONF_ENABLE_CARD, True))
             enable_lighting = bool(user_input.get(CONF_ENABLE_LIGHTING, True))
             enable_ac = bool(user_input.get(CONF_ENABLE_AC, True))
+            elec_display_mode = str(
+                user_input.get(CONF_ELEC_DISPLAY_MODE, DEFAULT_ELEC_DISPLAY_MODE)
+            )
             update_interval = int(
                 user_input.get(CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL)
             )
@@ -464,6 +487,7 @@ class ScuBalanceConfigFlow(_RoomBindingFlowMixin, ConfigFlow, domain=DOMAIN):
                     CONF_ENABLE_CARD: enable_card,
                     CONF_ENABLE_LIGHTING: enable_lighting,
                     CONF_ENABLE_AC: enable_ac,
+                    CONF_ELEC_DISPLAY_MODE: elec_display_mode,
                     CONF_UPDATE_INTERVAL: update_interval,
                 }
                 return await self._probe_rooms_and_proceed()
@@ -503,6 +527,12 @@ class ScuBalanceConfigFlow(_RoomBindingFlowMixin, ConfigFlow, domain=DOMAIN):
                     CONF_ENABLE_AC,
                     default=defaults.get(CONF_ENABLE_AC, True),
                 ): BooleanSelector(),
+                vol.Required(
+                    CONF_ELEC_DISPLAY_MODE,
+                    default=defaults.get(
+                        CONF_ELEC_DISPLAY_MODE, DEFAULT_ELEC_DISPLAY_MODE
+                    ),
+                ): _elec_display_mode_selector(),
                 vol.Required(
                     CONF_UPDATE_INTERVAL,
                     default=defaults.get(CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL),
@@ -545,9 +575,17 @@ class ScuBalanceConfigFlow(_RoomBindingFlowMixin, ConfigFlow, domain=DOMAIN):
                 unbound.append(elec_type)
             else:
                 room_full = info.get("room_full") or info.get("room_no") or "已绑定房间"
-                self._probed_summary.append(
-                    f"- **{_elec_type_label(elec_type)}**：{room_full}（当前余额 {info.get('balance')} 元）"
-                )
+                if info.get("balance_cny") is not None:
+                    self._probed_summary.append(
+                        f"- **{_elec_type_label(elec_type)}**：{room_full}"
+                        f"（剩余 {info.get('kwh_remaining')} 度 × 电价 {info.get('price')} 元/度"
+                        f" ≈ {info.get('balance_cny')} 元）"
+                    )
+                else:
+                    self._probed_summary.append(
+                        f"- **{_elec_type_label(elec_type)}**：{room_full}"
+                        f"（剩余电量 {info.get('kwh_remaining')} kWh）"
+                    )
 
         if not unbound:
             return await self.async_step_confirm_rooms()
@@ -703,6 +741,9 @@ class ScuBalanceOptionsFlow(_RoomBindingFlowMixin, OptionsFlow):
             enable_card = bool(user_input.get(CONF_ENABLE_CARD, True))
             enable_lighting = bool(user_input.get(CONF_ENABLE_LIGHTING, True))
             enable_ac = bool(user_input.get(CONF_ENABLE_AC, True))
+            elec_display_mode = str(
+                user_input.get(CONF_ELEC_DISPLAY_MODE, DEFAULT_ELEC_DISPLAY_MODE)
+            )
             alias = str(user_input.get(CONF_ALIAS) or "").strip()
             update_interval = int(
                 user_input.get(CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL)
@@ -714,6 +755,7 @@ class ScuBalanceOptionsFlow(_RoomBindingFlowMixin, OptionsFlow):
                 CONF_ENABLE_CARD: enable_card,
                 CONF_ENABLE_LIGHTING: enable_lighting,
                 CONF_ENABLE_AC: enable_ac,
+                CONF_ELEC_DISPLAY_MODE: elec_display_mode,
                 CONF_UPDATE_INTERVAL: update_interval,
             }
 
@@ -760,6 +802,10 @@ class ScuBalanceOptionsFlow(_RoomBindingFlowMixin, OptionsFlow):
                 vol.Required(
                     CONF_ENABLE_AC, default=cfg.get(CONF_ENABLE_AC, True)
                 ): BooleanSelector(),
+                vol.Required(
+                    CONF_ELEC_DISPLAY_MODE,
+                    default=cfg.get(CONF_ELEC_DISPLAY_MODE, DEFAULT_ELEC_DISPLAY_MODE),
+                ): _elec_display_mode_selector(),
                 vol.Required(
                     CONF_UPDATE_INTERVAL,
                     default=cfg.get(CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL),

@@ -16,8 +16,13 @@ CONF_ENABLE_CARD = "enable_card"
 CONF_ENABLE_LIGHTING = "enable_lighting"
 CONF_ENABLE_AC = "enable_ac"
 CONF_UPDATE_INTERVAL = "update_interval"
+CONF_ELEC_DISPLAY_MODE = "elec_display_mode"
 CONF_LIGHTING_BINDING = "lighting_binding"
 CONF_AC_BINDING = "ac_binding"
+
+ELEC_MODE_CNY = "cny"
+ELEC_MODE_KWH = "kwh"
+DEFAULT_ELEC_DISPLAY_MODE = ELEC_MODE_CNY
 
 DEFAULT_UPDATE_INTERVAL = 360  # minutes (6 hours)
 MIN_UPDATE_INTERVAL = 15

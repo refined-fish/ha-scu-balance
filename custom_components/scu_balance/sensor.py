@@ -20,12 +20,15 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from . import ScuBalanceRuntimeData
 from .const import (
     CONF_ALIAS,
+    CONF_ELEC_DISPLAY_MODE,
     CONF_ENABLE_AC,
     CONF_ENABLE_CARD,
     CONF_ENABLE_LIGHTING,
     CONF_REALNAME,
     CONF_STUDENT_ID,
+    DEFAULT_ELEC_DISPLAY_MODE,
     DOMAIN,
+    ELEC_MODE_KWH,
     SENSOR_KEY_AC,
     SENSOR_KEY_CARD,
     SENSOR_KEY_LIGHTING,
@@ -38,6 +41,7 @@ class ScuBalanceSensorDescription(SensorEntityDescription):
     """Describe a SCU Balance sensor."""
 
     enable_key: str
+    kwh_name: str | None = None
     attr_fn: Callable[[dict[str, Any]], dict[str, Any]]
 
 
@@ -55,8 +59,9 @@ def _card_attrs(item: dict[str, Any]) -> dict[str, Any]:
 
 def _elec_attrs(item: dict[str, Any]) -> dict[str, Any]:
     attrs: dict[str, Any] = {
-        "price": item.get("price"),
         "kwh_remaining": item.get("kwh_remaining"),
+        "price": item.get("price"),
+        "balance_cny": item.get("balance_cny"),
         "room_full": item.get("room_full"),
         "school_name": item.get("school_name"),
         "reg_name": item.get("reg_name"),
@@ -85,6 +90,7 @@ SENSOR_DESCRIPTIONS: tuple[ScuBalanceSensorDescription, ...] = (
         key=SENSOR_KEY_LIGHTING,
         translation_key=SENSOR_KEY_LIGHTING,
         name="宿舍照明电费余额",
+        kwh_name="宿舍照明剩余电量",
         icon="mdi:home-battery",
         native_unit_of_measurement="元",
         state_class=SensorStateClass.MEASUREMENT,
@@ -96,6 +102,7 @@ SENSOR_DESCRIPTIONS: tuple[ScuBalanceSensorDescription, ...] = (
         key=SENSOR_KEY_AC,
         translation_key=SENSOR_KEY_AC,
         name="宿舍空调电费余额",
+        kwh_name="宿舍空调剩余电量",
         icon="mdi:air-conditioner",
         native_unit_of_measurement="元",
         state_class=SensorStateClass.MEASUREMENT,
@@ -146,6 +153,16 @@ class ScuBalanceSensor(CoordinatorEntity[ScuBalanceCoordinator], SensorEntity):
         display = alias or realname
         device_name = f"{display} ({student_id})" if display else student_id
 
+        self._display_mode = str(
+            cfg.get(CONF_ELEC_DISPLAY_MODE, DEFAULT_ELEC_DISPLAY_MODE)
+        )
+        if (
+            description.key != SENSOR_KEY_CARD
+            and self._display_mode == ELEC_MODE_KWH
+            and description.kwh_name
+        ):
+            self._attr_name = description.kwh_name
+
         self._attr_unique_id = f"{student_id}_{description.key}_balance"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, student_id)},
@@ -154,32 +171,56 @@ class ScuBalanceSensor(CoordinatorEntity[ScuBalanceCoordinator], SensorEntity):
             model="校园一卡通与电费账户",
         )
 
-    @property
-    def available(self) -> bool:
-        """Return True if coordinator succeeded and has data for this key."""
-        return bool(
-            super().available
-            and self.coordinator.data is not None
-            and self.entity_description.key in self.coordinator.data
-        )
-
-    @property
-    def native_value(self) -> float | None:
-        """Return current balance."""
+    def _current_item(self) -> dict[str, Any] | None:
         if not self.coordinator.data:
             return None
         item = self.coordinator.data.get(self.entity_description.key)
-        if not isinstance(item, dict):
+        return item if isinstance(item, dict) else None
+
+    def _use_kwh_mode(self, item: dict[str, Any] | None) -> bool:
+        if self.entity_description.key == SENSOR_KEY_CARD:
+            return False
+        if self._display_mode == ELEC_MODE_KWH:
+            return True
+        # Fallback to native kWh if upstream omitted a valid unit price
+        if (
+            item is not None
+            and item.get("balance_cny") is None
+            and item.get("kwh_remaining") is not None
+        ):
+            return True
+        return False
+
+    @property
+    def available(self) -> bool:
+        """Return True if coordinator succeeded and has data for this key."""
+        return bool(super().available and self._current_item() is not None)
+
+    @property
+    def native_unit_of_measurement(self) -> str | None:
+        """Return measurement unit ('元' or 'kWh')."""
+        if self._use_kwh_mode(self._current_item()):
+            return "kWh"
+        return self.entity_description.native_unit_of_measurement
+
+    @property
+    def native_value(self) -> float | None:
+        """Return current balance (or remaining kWh)."""
+        item = self._current_item()
+        if item is None:
             return None
-        val = item.get("balance")
+        if self.entity_description.key == SENSOR_KEY_CARD:
+            val = item.get("balance")
+        elif self._use_kwh_mode(item):
+            val = item.get("kwh_remaining")
+        else:
+            val = item.get("balance_cny")
         return float(val) if val is not None else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         """Return extra metadata attributes."""
-        if not self.coordinator.data:
-            return None
-        item = self.coordinator.data.get(self.entity_description.key)
-        if not isinstance(item, dict):
+        item = self._current_item()
+        if item is None:
             return None
         return self.entity_description.attr_fn(item)

@@ -26,13 +26,15 @@
 
 ## 提供的传感器实体
 
-每个账号会创建一个独立设备（默认命名 `姓名 (学号)` 或自定义别名），按勾选情况提供最多 3 个传感器实体（单位均为 `元`，支持长期统计曲线）：
+每个账号会创建一个独立设备（默认命名 `姓名 (学号)` 或自定义别名），按勾选情况提供最多 3 个传感器实体（支持长期统计曲线）：
+
+> **关于电费与电量单位说明**：川大缴费平台接口原生返回电表**剩余电量（`kWh` / 度）**与**实时电价（`元/度`）**。插件默认自动按 **`剩余电量 × 实时电价`** 折算为人民币金额（`元`）展示（并在实体属性 `kwh_remaining` 中保留原生准确度数）；你也可以在添加或「配置」页面中随时切换为直接显示剩余电量（`kWh`）。
 
 | 传感器 | 说明 | 附带属性 (`Attributes`) |
 | :--- | :--- | :--- |
-| **校园卡余额** | 优先读取微服务电子卡标签，未命中时自动回退至最新电子卡交易流水 | `net_balance`（网费余额）、`book_borrow_count`（图书借阅量）、`source`（数据来源）、`updated_at` |
-| **宿舍照明电费余额** | 宿舍照明电表剩余金额 | `price`（电价 元/度）、`kwh_remaining`（估算可用度数）、`room_full`（完整房间名）、`school_name`、`reg_name`、`unit_name`、`room_no`、`updated_at` |
-| **宿舍空调电费余额** | 宿舍空调电表剩余金额 | `price`、`kwh_remaining`、`room_full`、`school_name`、`reg_name`、`unit_name`、`room_no`、`updated_at` |
+| **校园卡余额** | 优先读取微服务电子卡标签，未命中时自动回退至最新电子卡交易流水（单位：`元`） | `net_balance`（网费余额）、`book_borrow_count`（图书借阅量）、`source`（数据来源）、`updated_at` |
+| **宿舍照明电费余额** / **剩余电量** | 默认按 `剩余电量 × 电价` 折算余额（`元`），可配置切换为 `kWh` | `kwh_remaining`（原生剩余电量 度）、`price`（实时电价 元/度）、`balance_cny`（折算余额 元）、`room_full`（完整房间名）、`school_name`、`reg_name`、`unit_name`、`room_no`、`updated_at` |
+| **宿舍空调电费余额** / **剩余电量** | 默认按 `剩余电量 × 电价` 折算余额（`元`），可配置切换为 `kWh` | `kwh_remaining`、`price`、`balance_cny`、`room_full`、`school_name`、`reg_name`、`unit_name`、`room_no`、`updated_at` |
 
 ---
 

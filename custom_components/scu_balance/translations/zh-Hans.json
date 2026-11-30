@@ -12,10 +12,12 @@
           "enable_card": "启用校园卡余额",
           "enable_lighting": "启用宿舍照明电费余额",
           "enable_ac": "启用宿舍空调电费余额",
+          "elec_display_mode": "电费实体显示方式",
           "update_interval": "刷新间隔（分钟）"
         },
         "data_description": {
           "alias": "用于区分多个账号，留空将自动使用学号姓名",
+          "elec_display_mode": "川大接口返回原生剩余度数与实时电价，默认按“剩余度数 × 电价”折算为金额（元），也可切换直接显示 kWh",
           "update_interval": "默认 360 分钟（6 小时），建议不低于 60 分钟避免频繁请求学校接口"
         }
       },
@@ -91,10 +93,12 @@
           "enable_card": "启用校园卡余额",
           "enable_lighting": "启用宿舍照明电费余额",
           "enable_ac": "启用宿舍空调电费余额",
+          "elec_display_mode": "电费实体显示方式",
           "update_interval": "刷新间隔（分钟）",
           "rebind_rooms": "保存并进入重新绑定宿舍房间向导"
         },
         "data_description": {
+          "elec_display_mode": "可随时切换按实时电价折算余额（元）或直接显示剩余电量（kWh）",
           "update_interval": "默认 360 分钟（6 小时），建议不低于 60 分钟",
           "rebind_rooms": "勾选后提交将依次重选所启用电费对应的宿舍房间"
         }
