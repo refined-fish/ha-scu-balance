@@ -6,6 +6,7 @@ from collections.abc import Mapping
 import logging
 from typing import Any
 
+import aiohttp
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
@@ -55,6 +56,7 @@ from .const import (
     MAX_UPDATE_INTERVAL,
     MIN_UPDATE_INTERVAL,
 )
+from .storage import async_load_cookies, async_save_cookies
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -99,12 +101,19 @@ class _RoomBindingFlowMixin:
         self._selected_campus = {}
         self._selected_building = {}
 
-    async def _close_flow_session(self) -> None:
+    def _detach_flow_session(self) -> None:
         if self._flow_client is not None:
             session = self._flow_client.session
             self._flow_client = None
             if session is not None and not session.closed:
-                await session.close()
+                session.detach()
+
+    def __del__(self) -> None:
+        client = getattr(self, "_flow_client", None)
+        if client is not None:
+            session = getattr(client, "session", None)
+            if session is not None and not getattr(session, "closed", True):
+                session.detach()
 
     async def _async_finish_room_binding(self) -> ConfigFlowResult:
         raise NotImplementedError
@@ -129,7 +138,7 @@ class _RoomBindingFlowMixin:
         try:
             self._campuses = await self._flow_client.async_get_campuses()
         except ScuAuthExpiredError:
-            await self._close_flow_session()
+            self._detach_flow_session()
             return self.async_abort(reason="reauth_required")
         except ScuServiceError:
             errors["base"] = "cannot_connect"
@@ -183,7 +192,7 @@ class _RoomBindingFlowMixin:
                 self._selected_campus["code"]
             )
         except ScuAuthExpiredError:
-            await self._close_flow_session()
+            self._detach_flow_session()
             return self.async_abort(reason="reauth_required")
         except ScuServiceError:
             errors["base"] = "cannot_connect"
@@ -239,7 +248,7 @@ class _RoomBindingFlowMixin:
                     self._selected_building["code"],
                 )
             except ScuAuthExpiredError:
-                await self._close_flow_session()
+                self._detach_flow_session()
                 return self.async_abort(reason="reauth_required")
             except ScuServiceError:
                 self._units = []
@@ -274,7 +283,7 @@ class _RoomBindingFlowMixin:
                         self._bind_queue.pop(0)
                         return await self._advance_after_room_bound()
                 except ScuAuthExpiredError:
-                    await self._close_flow_session()
+                    self._detach_flow_session()
                     return self.async_abort(reason="reauth_required")
                 except ScuServiceError as err:
                     _LOGGER.warning("Room verification/query failed: %s", err)
@@ -355,7 +364,7 @@ class _RoomBindingFlowMixin:
                     self._bind_queue.pop(0)
                     return await self._async_finish_room_binding()
             except ScuAuthExpiredError:
-                await self._close_flow_session()
+                self._detach_flow_session()
                 return self.async_abort(reason="reauth_required")
             except ScuServiceError:
                 errors["base"] = "ac_same_room_failed"
@@ -398,7 +407,11 @@ class ScuBalanceConfigFlow(_RoomBindingFlowMixin, ConfigFlow, domain=DOMAIN):
 
     def _ensure_client(self) -> ScuApiClient:
         if self._flow_client is None:
-            session = async_create_clientsession(self.hass)
+            session = async_create_clientsession(
+                self.hass,
+                auto_cleanup=False,
+                cookie_jar=aiohttp.CookieJar(),
+            )
             self._flow_client = ScuApiClient(session)
         return self._flow_client
 
@@ -428,7 +441,7 @@ class ScuBalanceConfigFlow(_RoomBindingFlowMixin, ConfigFlow, domain=DOMAIN):
                 token = await client.async_login(
                     student_id, password, self._captcha_code, captcha_text
                 )
-                profile = await client.async_fetch_user_profile()
+                profile = await client.async_bootstrap_sessions()
             except ScuInvalidCaptchaError:
                 errors[CONF_CAPTCHA_TEXT] = "invalid_captcha"
             except ScuInvalidCredentialsError:
@@ -436,6 +449,9 @@ class ScuBalanceConfigFlow(_RoomBindingFlowMixin, ConfigFlow, domain=DOMAIN):
             except ScuServiceError:
                 errors["base"] = "cannot_connect"
             else:
+                await async_save_cookies(
+                    self.hass, student_id, client.export_cookies()
+                )
                 realname = profile.get("realname") or ""
                 self._pending_data = {
                     CONF_STUDENT_ID: student_id,
@@ -494,7 +510,7 @@ class ScuBalanceConfigFlow(_RoomBindingFlowMixin, ConfigFlow, domain=DOMAIN):
                     NumberSelectorConfig(
                         min=MIN_UPDATE_INTERVAL,
                         max=MAX_UPDATE_INTERVAL,
-                        step=5,
+                        step=15,
                         mode=NumberSelectorMode.BOX,
                         unit_of_measurement="min",
                     )
@@ -567,7 +583,13 @@ class ScuBalanceConfigFlow(_RoomBindingFlowMixin, ConfigFlow, domain=DOMAIN):
         )
 
     async def _async_finish_room_binding(self) -> ConfigFlowResult:
-        await self._close_flow_session()
+        student_id = self._pending_data[CONF_STUDENT_ID]
+        if self._flow_client is not None:
+            await async_save_cookies(
+                self.hass, student_id, self._flow_client.export_cookies()
+            )
+        self._detach_flow_session()
+
         data = dict(self._pending_data)
         if ELEC_TYPE_LIGHTING in self._bindings:
             data[CONF_LIGHTING_BINDING] = self._bindings[ELEC_TYPE_LIGHTING]
@@ -575,7 +597,7 @@ class ScuBalanceConfigFlow(_RoomBindingFlowMixin, ConfigFlow, domain=DOMAIN):
             data[CONF_AC_BINDING] = self._bindings[ELEC_TYPE_AC]
 
         title = _format_account_title(
-            data[CONF_STUDENT_ID],
+            student_id,
             self._pending_options.get(CONF_ALIAS, ""),
             data.get(CONF_REALNAME, ""),
         )
@@ -588,7 +610,7 @@ class ScuBalanceConfigFlow(_RoomBindingFlowMixin, ConfigFlow, domain=DOMAIN):
     async def async_step_reauth(
         self, entry_data: Mapping[str, Any]
     ) -> ConfigFlowResult:
-        """Handle reauthentication when persistent access_token expires."""
+        """Handle reauthentication when long-lived session and token expire."""
         self._reauth_entry = self.hass.config_entries.async_get_entry(
             self.context["entry_id"]
         )
@@ -612,6 +634,7 @@ class ScuBalanceConfigFlow(_RoomBindingFlowMixin, ConfigFlow, domain=DOMAIN):
                 token = await client.async_login(
                     student_id, password, self._captcha_code, captcha_text
                 )
+                profile = await client.async_bootstrap_sessions()
             except ScuInvalidCaptchaError:
                 errors[CONF_CAPTCHA_TEXT] = "invalid_captcha"
             except ScuInvalidCredentialsError:
@@ -619,13 +642,19 @@ class ScuBalanceConfigFlow(_RoomBindingFlowMixin, ConfigFlow, domain=DOMAIN):
             except ScuServiceError:
                 errors["base"] = "cannot_connect"
             else:
-                await self._close_flow_session()
+                await async_save_cookies(
+                    self.hass, student_id, client.export_cookies()
+                )
+                self._detach_flow_session()
+                updates: dict[str, Any] = {
+                    CONF_ACCESS_TOKEN: token,
+                    CONF_PASSWORD: password,
+                }
+                if profile.get("realname"):
+                    updates[CONF_REALNAME] = profile["realname"]
                 return self.async_update_reload_and_abort(
                     self._reauth_entry,
-                    data_updates={
-                        CONF_ACCESS_TOKEN: token,
-                        CONF_PASSWORD: password,
-                    },
+                    data_updates=updates,
                 )
 
         try:
@@ -691,13 +720,23 @@ class ScuBalanceOptionsFlow(_RoomBindingFlowMixin, OptionsFlow):
             if not rebind or (not enable_lighting and not enable_ac):
                 return self.async_create_entry(title="", data=self._pending_options)
 
-            session = async_create_clientsession(self.hass)
-            self._flow_client = ScuApiClient(
+            student_id = str(self.config_entry.data.get(CONF_STUDENT_ID) or "")
+            session = async_create_clientsession(
+                self.hass,
+                auto_cleanup=False,
+                cookie_jar=aiohttp.CookieJar(),
+            )
+            client = ScuApiClient(
                 session,
                 access_token=self.config_entry.data.get(CONF_ACCESS_TOKEN),
-                student_id=self.config_entry.data.get(CONF_STUDENT_ID),
+                student_id=student_id,
                 realname=self.config_entry.data.get(CONF_REALNAME),
             )
+            saved_cookies = await async_load_cookies(self.hass, student_id)
+            if saved_cookies:
+                client.import_cookies(saved_cookies)
+            self._flow_client = client
+
             queue: list[int] = []
             if enable_lighting:
                 queue.append(ELEC_TYPE_LIGHTING)
@@ -728,7 +767,7 @@ class ScuBalanceOptionsFlow(_RoomBindingFlowMixin, OptionsFlow):
                     NumberSelectorConfig(
                         min=MIN_UPDATE_INTERVAL,
                         max=MAX_UPDATE_INTERVAL,
-                        step=5,
+                        step=15,
                         mode=NumberSelectorMode.BOX,
                         unit_of_measurement="min",
                     )
@@ -739,7 +778,13 @@ class ScuBalanceOptionsFlow(_RoomBindingFlowMixin, OptionsFlow):
         return self.async_show_form(step_id="init", data_schema=schema)
 
     async def _async_finish_room_binding(self) -> ConfigFlowResult:
-        await self._close_flow_session()
+        student_id = str(self.config_entry.data.get(CONF_STUDENT_ID) or "")
+        if self._flow_client is not None and student_id:
+            await async_save_cookies(
+                self.hass, student_id, self._flow_client.export_cookies()
+            )
+        self._detach_flow_session()
+
         data_updates = dict(self.config_entry.data)
         if ELEC_TYPE_LIGHTING in self._bindings:
             data_updates[CONF_LIGHTING_BINDING] = self._bindings[ELEC_TYPE_LIGHTING]

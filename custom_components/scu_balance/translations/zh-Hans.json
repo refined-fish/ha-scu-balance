@@ -16,7 +16,7 @@
         },
         "data_description": {
           "alias": "用于区分多个账号，留空将自动使用学号姓名",
-          "update_interval": "建议不低于 30 分钟，避免频繁请求学校接口"
+          "update_interval": "默认 360 分钟（6 小时），建议不低于 60 分钟避免频繁请求学校接口"
         }
       },
       "confirm_rooms": {
@@ -57,7 +57,7 @@
       },
       "reauth_confirm": {
         "title": "重新认证四川大学账号",
-        "description": "账号 `{student_id}` 的统一身份认证令牌已过期，请输入下方验证码以恢复查询：\n\n![验证码]({captcha_image})",
+        "description": "账号 `{student_id}` 的长效登录会话与认证令牌均已过期，请输入下方验证码以恢复查询：\n\n![验证码]({captcha_image})",
         "data": {
           "captcha_text": "验证码",
           "password": "新密码（未改密码请留空）"
@@ -95,7 +95,7 @@
           "rebind_rooms": "保存并进入重新绑定宿舍房间向导"
         },
         "data_description": {
-          "update_interval": "建议不低于 30 分钟",
+          "update_interval": "默认 360 分钟（6 小时），建议不低于 60 分钟",
           "rebind_rooms": "勾选后提交将依次重选所启用电费对应的宿舍房间"
         }
       },

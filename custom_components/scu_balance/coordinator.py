@@ -27,6 +27,7 @@ from .const import (
     SENSOR_KEY_CARD,
     SENSOR_KEY_LIGHTING,
 )
+from .storage import async_save_cookies
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -47,12 +48,12 @@ class ScuBalanceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         cfg = {**entry.data, **entry.options}
         interval_min = int(cfg.get(CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL))
-        student_id = str(cfg.get(CONF_STUDENT_ID) or entry.unique_id or "scu")
+        self.student_id = str(cfg.get(CONF_STUDENT_ID) or entry.unique_id or "scu")
 
         super().__init__(
             hass,
             _LOGGER,
-            name=f"{DOMAIN}_{student_id}",
+            name=f"{DOMAIN}_{self.student_id}",
             update_interval=timedelta(minutes=interval_min),
         )
 
@@ -82,6 +83,7 @@ class ScuBalanceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         result: dict[str, Any] = {}
         failed_items: dict[str, str] = {}
+        any_success = False
 
         for key, fetch in fetchers:
             try:
@@ -114,11 +116,19 @@ class ScuBalanceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         err,
                     )
             else:
+                any_success = True
                 self._item_failures[key] = 0
                 clean_item = dict(item_data)
                 clean_item.pop("last_error", None)
                 self._last_good[key] = clean_item
                 result[key] = dict(clean_item)
+
+        if any_success:
+            await async_save_cookies(
+                self.hass,
+                self.student_id,
+                self.client.export_cookies(),
+            )
 
         if not result and failed_items:
             summary = "; ".join(f"{k}: {v}" for k, v in failed_items.items())

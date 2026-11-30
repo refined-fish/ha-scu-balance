@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timedelta, timezone
+from http.cookies import Morsel, SimpleCookie
 import json
 import logging
 import re
@@ -21,7 +22,6 @@ from .const import (
     ID_ENTERPRISE,
     PAY_BASE,
     PAY_SSO_URL,
-    SESSION_TTL_SECONDS,
     WFW_BASE,
 )
 from .sm2 import sm2_encrypt_base64
@@ -51,7 +51,7 @@ class ScuInvalidCredentialsError(ScuError):
 
 
 class ScuAuthExpiredError(ScuError):
-    """Raised when persistent token has expired and requires reauth."""
+    """Raised when all session cookies and tokens have expired."""
 
 
 class ScuServiceError(ScuError):
@@ -59,7 +59,7 @@ class ScuServiceError(ScuError):
 
 
 class _SessionRetryNeeded(Exception):
-    """Internal signal to invalidate SSO caches and replay once."""
+    """Internal signal to run lossless session recovery and replay once."""
 
 
 def _now_beijing_iso() -> str:
@@ -115,22 +115,77 @@ class ScuApiClient:
         self.student_id = student_id
         self.realname = realname
 
-        self._id_bound_at: float = 0.0
-        self._wfw_ready: bool = False
-        self._pay_ready: bool = False
         self._auth_lock = asyncio.Lock()
         self._timeout = aiohttp.ClientTimeout(total=25)
-
-    def invalidate_sessions(self) -> None:
-        """Clear cached SSO session readiness markers."""
-        self._id_bound_at = 0.0
-        self._wfw_ready = False
-        self._pay_ready = False
 
     def _clear_cookies(self) -> None:
         jar = getattr(self.session, "cookie_jar", None)
         if jar is not None and hasattr(jar, "clear"):
             jar.clear()
+
+    def export_cookies(self) -> list[dict[str, Any]]:
+        """Serialize cookies from the isolated CookieJar for persistence."""
+        jar = getattr(self.session, "cookie_jar", None)
+        if jar is None:
+            return []
+        if hasattr(jar, "export_dict"):
+            return jar.export_dict()
+
+        host_only_set = getattr(jar, "_host_only_cookies", set())
+        exported: list[dict[str, Any]] = []
+        for cookie in jar:
+            if not isinstance(cookie, Morsel):
+                continue
+            domain = str(cookie["domain"] or "")
+            path = str(cookie["path"] or "/")
+            host_only = (domain, cookie.key) in host_only_set
+            exported.append(
+                {
+                    "key": cookie.key,
+                    "value": cookie.value,
+                    "domain": domain,
+                    "path": path,
+                    "expires": str(cookie["expires"] or ""),
+                    "max_age": str(cookie["max-age"] or ""),
+                    "secure": bool(cookie["secure"]),
+                    "httponly": bool(cookie["httponly"]),
+                    "host_only": host_only,
+                }
+            )
+        return exported
+
+    def import_cookies(self, items: list[dict[str, Any]]) -> None:
+        """Restore persisted cookies into the isolated CookieJar."""
+        jar = getattr(self.session, "cookie_jar", None)
+        if jar is None or not items:
+            return
+        if hasattr(jar, "import_dict"):
+            jar.import_dict(items)
+            return
+
+        for item in items:
+            key = str(item.get("key") or "")
+            domain = str(item.get("domain") or "")
+            if not key or not domain:
+                continue
+            path = str(item.get("path") or "/")
+            sc = SimpleCookie()
+            sc[key] = str(item.get("value") or "")
+            morsel = sc[key]
+            if not item.get("host_only", False):
+                morsel["domain"] = domain
+            morsel["path"] = path
+            if item.get("expires"):
+                morsel["expires"] = str(item["expires"])
+            if item.get("max_age"):
+                morsel["max-age"] = str(item["max_age"])
+            if item.get("secure"):
+                morsel["secure"] = True
+            if item.get("httponly"):
+                morsel["httponly"] = True
+            req_host = domain.lstrip(".")
+            req_path = path if path.startswith("/") else f"/{path}"
+            jar.update_cookies(sc, URL(f"https://{req_host}{req_path}"))
 
     def _id_headers(self, extra: dict[str, str] | None = None) -> dict[str, str]:
         headers = {
@@ -268,8 +323,7 @@ class ScuApiClient:
         captcha_code: str,
         captcha_text: str,
     ) -> str:
-        """Perform SM2-encrypted login and return persistent access_token."""
-        self.invalidate_sessions()
+        """Perform SM2-encrypted login and return access_token."""
         self._clear_cookies()
 
         pub_key, sm2_code = await self.async_fetch_sm2_key()
@@ -328,23 +382,10 @@ class ScuApiClient:
         self.student_id = username
         return token
 
-    async def _ensure_id_session_locked(self) -> bool:
-        """Bind IDaaS cookie session using persistent access_token.
-
-        Returns True if a fresh session/save call was executed.
-        """
+    async def _bind_id_session_with_token(self) -> None:
+        """Bind IDaaS session cookie without clearing existing subsystem cookies."""
         if not self.access_token:
-            raise ScuAuthExpiredError("未登录或缺少认证令牌")
-
-        if (
-            self._id_bound_at > 0
-            and (time.monotonic() - self._id_bound_at) < SESSION_TTL_SECONDS
-        ):
-            return False
-
-        self._clear_cookies()
-        self._wfw_ready = False
-        self._pay_ready = False
+            raise ScuAuthExpiredError("校园微服务登录态已过期，请重新认证")
 
         headers = self._id_headers({"Authorization": f"Bearer {self.access_token}"})
         try:
@@ -374,81 +415,157 @@ class ScuApiClient:
         if not result.get("success"):
             raise ScuServiceError(f"会话续期失败: {result}")
 
-        self._id_bound_at = time.monotonic()
-        return True
-
-    async def _ensure_wfw_session_locked(self) -> None:
-        freshly_bound = await self._ensure_id_session_locked()
-        if self._wfw_ready:
-            return
-
-        for attempt in range(2):
+    async def async_bootstrap_sessions(self) -> dict[str, str]:
+        """Establish full IDaaS -> WFW -> PayApp cookie chain right after login."""
+        async with self._auth_lock:
+            await self._bind_id_session_with_token()
             status, _, body, _ = await self._follow_redirects(
                 f"{WFW_BASE}/uc/wap/user/get-info",
                 headers={"User-Agent": DEFAULT_UA},
             )
-            if status in (401, 403) and not freshly_bound and attempt == 0:
-                self.invalidate_sessions()
-                freshly_bound = await self._ensure_id_session_locked()
-                continue
             if status in (401, 403):
-                raise ScuAuthExpiredError("微服务登录状态已失效")
+                raise ScuAuthExpiredError("微服务初始化认证失败")
             if status < 200 or status >= 400:
-                raise ScuServiceError(f"微服务预热失败 (HTTP {status})")
+                raise ScuServiceError(f"微服务初始化失败 (HTTP {status})")
 
             try:
                 data = json.loads(body.decode("utf-8", errors="replace"))
+            except json.JSONDecodeError as exc:
+                raise ScuServiceError("微服务初始化响应解析失败") from exc
+
+            e_val = data.get("e")
+            if e_val != 0 and str(e_val) != "0":
+                raise ScuServiceError("微服务会话未能成功建立")
+
+            base = ((data.get("d") or {}).get("base") or {})
+            realname = str(base.get("realname") or "").strip()
+            role = base.get("role") if isinstance(base.get("role"), dict) else {}
+            number = str(role.get("number") or self.student_id or "").strip()
+            if number:
+                self.student_id = number
+            if realname:
+                self.realname = realname
+
+            try:
+                await self._follow_redirects(
+                    PAY_SSO_URL,
+                    headers={
+                        "Accept": "text/html,application/xhtml+xml,*/*",
+                        "User-Agent": DEFAULT_UA,
+                    },
+                )
+            except ScuServiceError as err:
+                _LOGGER.debug("Optional PayApp bootstrap skipped: %s", err)
+
+            return {"student_id": number, "realname": realname}
+
+    async def _try_wfw_cookie_sso(self) -> tuple[bool, int]:
+        """Attempt lossless WFW renewal using existing CookieJar."""
+        status, _, body, _ = await self._follow_redirects(
+            f"{WFW_BASE}/uc/wap/user/get-info",
+            headers={"User-Agent": DEFAULT_UA},
+        )
+        if 200 <= status < 300:
+            try:
+                data = json.loads(body.decode("utf-8", errors="replace"))
                 e_val = data.get("e")
-                ready = e_val == 0 or str(e_val) == "0"
+                if e_val == 0 or str(e_val) == "0":
+                    return True, status
             except json.JSONDecodeError:
-                ready = False
+                pass
+        return False, status
 
-            if ready:
-                self._wfw_ready = True
-                return
-
-            if not freshly_bound and attempt == 0:
-                self.invalidate_sessions()
-                freshly_bound = await self._ensure_id_session_locked()
-                continue
-            raise ScuServiceError("微服务会话未能成功建立")
-
-    async def _ensure_pay_session_locked(self) -> None:
-        await self._ensure_wfw_session_locked()
-        if self._pay_ready:
+    async def _recover_wfw_session_locked(self) -> None:
+        """Recover WFW session without discarding surviving cookies first."""
+        ok, _ = await self._try_wfw_cookie_sso()
+        if ok:
             return
 
         if not self.access_token:
-            raise ScuAuthExpiredError("缺少认证令牌")
+            raise ScuAuthExpiredError("校园微服务登录态已过期，请重新认证")
 
-        status, _, _, _ = await self._follow_redirects(
+        await self._bind_id_session_with_token()
+        ok, status = await self._try_wfw_cookie_sso()
+        if ok:
+            return
+        if status >= 500:
+            raise ScuServiceError(f"微服务恢复失败 (HTTP {status})")
+        raise ScuAuthExpiredError("校园微服务登录态已过期，请重新认证")
+
+    async def _is_wfw_alive_locked(self) -> bool:
+        try:
+            async with self.session.get(
+                f"{WFW_BASE}/uc/wap/user/get-info",
+                headers={"User-Agent": DEFAULT_UA},
+                allow_redirects=False,
+                timeout=self._timeout,
+            ) as resp:
+                if resp.status != 200:
+                    return False
+                raw = await resp.read()
+                data = json.loads(raw.decode("utf-8", errors="replace"))
+                e_val = data.get("e")
+                return e_val == 0 or str(e_val) == "0"
+        except (aiohttp.ClientError, asyncio.TimeoutError, json.JSONDecodeError):
+            return False
+
+    async def _recover_pay_session_locked(self) -> None:
+        """Recover PayApp session primarily via WFW OAuth (no Bearer token needed)."""
+        if not await self._is_wfw_alive_locked():
+            await self._recover_wfw_session_locked()
+
+        sso_headers = {
+            "Accept": "text/html,application/xhtml+xml,*/*",
+            "User-Agent": DEFAULT_UA,
+        }
+        status, _, _, final_url = await self._follow_redirects(
             PAY_SSO_URL,
-            headers={
-                "Accept": "text/html,application/xhtml+xml,*/*",
-                "User-Agent": DEFAULT_UA,
-                "Authorization": f"Bearer {self.access_token}",
-            },
+            headers=sso_headers,
         )
-        if status in (401, 403):
-            raise _SessionRetryNeeded("缴费平台 SSO 中继失效")
-        if status < 200 or status >= 400:
-            raise ScuServiceError(f"缴费平台 SSO 中继失败 (HTTP {status})")
+        final_host = urlsplit(final_url).netloc.lower()
+        if 200 <= status < 400 and final_host == "payapp.scu.edu.cn":
+            return
 
-        self._pay_ready = True
+        # Fallback: WFW cookie may have expired between checks; refresh WFW once
+        await self._recover_wfw_session_locked()
+        status, _, _, final_url = await self._follow_redirects(
+            PAY_SSO_URL,
+            headers=sso_headers,
+        )
+        final_host = urlsplit(final_url).netloc.lower()
+        if 200 <= status < 400 and final_host == "payapp.scu.edu.cn":
+            return
+
+        # Final fallback with access_token if available
+        if self.access_token:
+            status, _, _, final_url = await self._follow_redirects(
+                PAY_SSO_URL,
+                headers={
+                    **sso_headers,
+                    "Authorization": f"Bearer {self.access_token}",
+                },
+            )
+            final_host = urlsplit(final_url).netloc.lower()
+            if 200 <= status < 400 and final_host == "payapp.scu.edu.cn":
+                return
+
+        if status in (401, 403) or final_host == "id.scu.edu.cn":
+            raise ScuAuthExpiredError("缴费平台与统一认证登录态已失效，请重新认证")
+        raise ScuServiceError(f"缴费平台 SSO 中继失败 (HTTP {status})")
 
     async def _request_with_retry(
         self,
-        ensure_fn: Callable[[], Awaitable[None]],
+        recover_fn: Callable[[], Awaitable[None]],
         fn: Callable[[], Awaitable[T]],
     ) -> T:
         async with self._auth_lock:
             try:
-                await ensure_fn()
                 return await fn()
             except _SessionRetryNeeded:
-                _LOGGER.debug("SCU session expired; invalidating and retrying once")
-                self.invalidate_sessions()
-                await ensure_fn()
+                _LOGGER.debug(
+                    "SCU session expired; running lossless recovery and replaying once"
+                )
+                await recover_fn()
                 try:
                     return await fn()
                 except _SessionRetryNeeded as exc:
@@ -472,7 +589,7 @@ class ScuApiClient:
 
             return self._decode_wfw_response(status, raw, path)
 
-        return await self._request_with_retry(self._ensure_wfw_session_locked, _do)
+        return await self._request_with_retry(self._recover_wfw_session_locked, _do)
 
     async def _wfw_post_form(
         self, path: str, form: dict[str, str]
@@ -496,7 +613,7 @@ class ScuApiClient:
 
             return self._decode_wfw_response(status, raw, path)
 
-        return await self._request_with_retry(self._ensure_wfw_session_locked, _do)
+        return await self._request_with_retry(self._recover_wfw_session_locked, _do)
 
     def _decode_wfw_response(
         self, status: int, raw: bytes, path: str
@@ -561,7 +678,7 @@ class ScuApiClient:
 
             return out
 
-        return await self._request_with_retry(self._ensure_pay_session_locked, _do)
+        return await self._request_with_retry(self._recover_pay_session_locked, _do)
 
     def _check_pay_expiry(
         self, status: int, headers: Any, raw: bytes, req_url: str
@@ -572,7 +689,7 @@ class ScuApiClient:
                 target = urlsplit(urljoin(req_url, loc))
                 if target.netloc.lower() == "payapp.scu.edu.cn" and target.path in _PAY_AUTH_PATHS:
                     raise _SessionRetryNeeded("缴费平台登录状态已失效")
-                if target.netloc.lower() == "id.scu.edu.cn":
+                if target.netloc.lower() in ("id.scu.edu.cn", "wfw.scu.edu.cn"):
                     raise _SessionRetryNeeded("缴费平台跳转认证页")
 
         text = raw.decode("utf-8", errors="replace")

@@ -27,6 +27,7 @@ from .const import (
     SENSOR_KEY_LIGHTING,
 )
 from .coordinator import ScuBalanceCoordinator
+from .storage import async_load_cookies, async_remove_cookies
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -54,19 +55,28 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if expected_title and entry.title != expected_title:
         hass.config_entries.async_update_entry(entry, title=expected_title)
 
-    session = async_create_clientsession(hass)
+    session = async_create_clientsession(
+        hass,
+        auto_cleanup=False,
+        cookie_jar=aiohttp.CookieJar(),
+    )
     client = ScuApiClient(
         session=session,
         access_token=access_token,
         student_id=student_id,
         realname=realname,
     )
+    saved_cookies = await async_load_cookies(hass, student_id)
+    if saved_cookies:
+        client.import_cookies(saved_cookies)
+
     coordinator = ScuBalanceCoordinator(hass, entry, client)
 
     try:
         await coordinator.async_config_entry_first_refresh()
     except Exception:
-        await session.close()
+        if not session.closed:
+            session.detach()
         raise
 
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = ScuBalanceRuntimeData(
@@ -118,5 +128,12 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             entry.entry_id, None
         )
         if runtime is not None and not runtime.session.closed:
-            await runtime.session.close()
+            runtime.session.detach()
     return unload_ok
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Remove persisted cookies when the config entry is deleted."""
+    student_id = str(entry.data.get(CONF_STUDENT_ID) or entry.unique_id or "")
+    if student_id:
+        await async_remove_cookies(hass, student_id)

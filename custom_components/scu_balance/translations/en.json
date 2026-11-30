@@ -16,7 +16,7 @@
         },
         "data_description": {
           "alias": "Used to distinguish multiple accounts; defaults to real name if blank",
-          "update_interval": "Recommended >= 30 minutes to avoid rate limiting"
+          "update_interval": "Default 360 minutes (6 hours); >= 60 minutes recommended to avoid rate limiting"
         }
       },
       "confirm_rooms": {
@@ -57,7 +57,7 @@
       },
       "reauth_confirm": {
         "title": "Re-authenticate SCU Account",
-        "description": "The authentication token for `{student_id}` has expired. Enter the captcha below to restore:\n\n![Captcha]({captcha_image})",
+        "description": "The long-lived session and authentication token for `{student_id}` have expired. Enter the captcha below to restore:\n\n![Captcha]({captcha_image})",
         "data": {
           "captcha_text": "Captcha",
           "password": "New Password (leave blank if unchanged)"
@@ -95,7 +95,7 @@
           "rebind_rooms": "Save and launch room rebinding wizard"
         },
         "data_description": {
-          "update_interval": "Recommended >= 30 minutes",
+          "update_interval": "Default 360 minutes (6 hours); >= 60 minutes recommended",
           "rebind_rooms": "When checked, submitting will walk through binding rooms again"
         }
       },
